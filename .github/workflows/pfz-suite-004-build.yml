@@ -1,0 +1,31 @@
+name: PFZ Mastering Suite 004 Windows
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'PFZ_Mastering_Suite_Package_004*.zip'
+      - '.github/workflows/pfz-suite-004-build.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Extract, test and build Package 004
+        shell: pwsh
+        run: |
+          $zip = @(Get-ChildItem -File -Filter 'PFZ_Mastering_Suite_Package_004*.zip')
+          if ($zip.Count -ne 1) { throw 'Expected one Package 004 ZIP at the repository root.' }
+          Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath source
+          ./source/windows-build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PFZ-Mastering-Suite-004-Windows-x64
+          path: source/dist/PFZMasteringSuite/
+          if-no-files-found: error
