@@ -1,0 +1,57 @@
+name: PFZ Mastering Suite 006 Windows
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'PFZ_Mastering_Suite_Package_006.zip'
+      - '.github/workflows/pfz-suite-006-build.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify and extract Package 006
+        shell: pwsh
+        run: |
+          $zip = 'PFZ_Mastering_Suite_Package_006.zip'
+          if (!(Test-Path -LiteralPath $zip -PathType Leaf)) { throw "Missing $zip at repository root" }
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+          if ($hash -ne '2f4b7571bb44ca0c278c63b738f3a5fbd068b482192e5c28179778dbd0c31195') { throw "Unexpected ZIP contents: $hash" }
+          Expand-Archive -LiteralPath $zip -DestinationPath source
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install dependencies
+        run: python -m pip install -r source/requirements.txt pyinstaller==6.16.0
+      - name: Run audio and editing tests
+        working-directory: source
+        run: python -m unittest -v
+      - name: Package and launch Windows app
+        run: ./source/windows-build.ps1
+      - name: Check live VST3 editor and audio
+        shell: pwsh
+        run: |
+          try {
+            ./source/check-live-plugin.ps1 *> live-check.log
+          } catch {
+            $_ | Out-String | Add-Content live-check.log
+            throw
+          } finally {
+            if (Test-Path live-check.log) {
+              Get-Content live-check.log -Tail 35 | Tee-Object -Variable lines
+              '### Live VST3 check' >> $env:GITHUB_STEP_SUMMARY
+              '~~~text' >> $env:GITHUB_STEP_SUMMARY
+              $lines >> $env:GITHUB_STEP_SUMMARY
+              '~~~' >> $env:GITHUB_STEP_SUMMARY
+            }
+          }
+      - name: Upload Windows app
+        uses: actions/upload-artifact@v7
+        with:
+          name: PFZ-Mastering-Suite-006-Windows-x64
+          path: source/dist/PFZMasteringSuite/
+          if-no-files-found: error
