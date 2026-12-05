@@ -1,0 +1,38 @@
+name: PFZ Mastering Suite 008 Windows
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'PFZ_Mastering_Suite_Package_008*.zip'
+      - '.github/workflows/pfz-suite-008-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Verify and extract Package 008
+        shell: pwsh
+        run: |
+          $sha = '13ddc79718bbbdb94306efe04d0b77517cc90ade3b988b7fec54770c7e83bfbc'
+          $zip = Get-ChildItem -File 'PFZ_Mastering_Suite_Package_008*.zip' |
+            Where-Object { (Get-FileHash -LiteralPath $_.FullName).Hash -eq $sha } |
+            Select-Object -First 1
+          if (!$zip) { throw 'Upload the matching Package 008 ZIP to the repository root.' }
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath source
+      - name: Build and test the Windows application
+        shell: pwsh
+        run: ./source/build-and-test.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PFZ-Mastering-Suite-008-Windows-x64
+          path: source/dist/PFZMasteringSuite/
+          if-no-files-found: error
