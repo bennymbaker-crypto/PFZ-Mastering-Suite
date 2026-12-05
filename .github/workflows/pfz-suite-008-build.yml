@@ -12,7 +12,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-2022
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -22,7 +22,7 @@ jobs:
       - name: Verify and extract Package 008
         shell: pwsh
         run: |
-          $sha = '13ddc79718bbbdb94306efe04d0b77517cc90ade3b988b7fec54770c7e83bfbc'
+          $sha = 'd6952845331c468b310d115c75190c280e3d8f4662e57b8f456e81066dea9c2a'
           $zip = Get-ChildItem -File 'PFZ_Mastering_Suite_Package_008*.zip' |
             Where-Object { (Get-FileHash -LiteralPath $_.FullName).Hash -eq $sha } |
             Select-Object -First 1
