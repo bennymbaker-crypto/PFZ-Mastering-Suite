@@ -1,0 +1,72 @@
+name: SILO PFZ Suite 010 Windows
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'PFZ_Mastering_Suite_Package_010*.zip'
+      - '.github/workflows/pfz-suite-010-build.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify and extract Package 010
+        run: |
+          $sha = '43c1a1e70afa2d8d7c3d676ae55ccec9fc3fcf59482657f023a76f565cd72efa'
+          $zip = Get-ChildItem -File 'PFZ_Mastering_Suite_Package_010*.zip' |
+            Where-Object { (Get-FileHash -LiteralPath $_.FullName).Hash -eq $sha } |
+            Select-Object -First 1
+          if (!$zip) { throw 'Upload the matching Package 010 ZIP to the repository root.' }
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath source
+          Write-Output "Verified Package 010 $sha"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+          cache: pip
+          cache-dependency-path: source/requirements.txt
+      - name: Install dependencies
+        timeout-minutes: 10
+        run: python -m pip install -r source/requirements.txt pyinstaller==6.16.0
+      - name: Test audio and multiple plugin hosts
+        timeout-minutes: 5
+        run: |
+          python -u source/run_checks.py --core 2>&1 | Tee-Object -FilePath source/core-tests.log
+          if ($LASTEXITCODE -ne 0) { throw 'Core tests failed; see diagnostics.' }
+      - name: Test desktop controls and waveform selection
+        timeout-minutes: 10
+        run: |
+          python -u source/run_checks.py --desktop 2>&1 | Tee-Object -FilePath source/desktop-tests.log
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop tests failed; see diagnostics.' }
+      - name: Package and launch Windows executable
+        timeout-minutes: 15
+        run: ./source/windows-build.ps1
+      - name: Verify eight native editors and add ninth effect
+        timeout-minutes: 20
+        run: ./source/check-live-plugin.ps1 2>&1 | Tee-Object -FilePath source/native-check.log
+      - name: Upload Windows application
+        uses: actions/upload-artifact@v7
+        with:
+          name: SILO-PFZ-Suite-010-Windows-x64
+          path: source/dist/PFZMasteringSuite/
+          if-no-files-found: error
+      - name: Save diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: SILO-PFZ-010-diagnostics
+          path: |
+            source/core-tests.log
+            source/desktop-tests.log
+            source/smoke-check.log
+            source/native-check.log
+          if-no-files-found: ignore
