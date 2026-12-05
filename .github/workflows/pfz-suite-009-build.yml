@@ -1,0 +1,60 @@
+name: PFZ Mastering Suite 009 Windows
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'PFZ_Mastering_Suite_Package_009*.zip'
+      - '.github/workflows/pfz-suite-009-build.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify and extract Package 009
+        run: |
+          $sha = '4143aae7f1688fcd9ef0cbd368539b04832df1c453336d89316aea9101f58109'
+          $zip = Get-ChildItem -File 'PFZ_Mastering_Suite_Package_009*.zip' |
+            Where-Object { (Get-FileHash -LiteralPath $_.FullName).Hash -eq $sha } |
+            Select-Object -First 1
+          if (!$zip) { throw 'Upload the matching Package 009 ZIP to the repository root.' }
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath source
+          Write-Output "Verified Package 009 $sha"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+          cache: pip
+          cache-dependency-path: source/requirements.txt
+      - name: Install dependencies
+        timeout-minutes: 10
+        run: python -m pip install -r source/requirements.txt pyinstaller==6.16.0
+      - name: Test audio and desktop window cleanup
+        timeout-minutes: 5
+        run: python -u source/run_checks.py 2>&1 | Tee-Object -FilePath source/tests.log
+      - name: Package and launch Windows executable
+        timeout-minutes: 15
+        run: ./source/windows-build.ps1
+      - name: Verify packaged VST3 editor and audio
+        timeout-minutes: 20
+        run: ./source/check-live-plugin.ps1 2>&1 | Tee-Object -FilePath source/native-check.log
+      - name: Upload Windows application
+        uses: actions/upload-artifact@v7
+        with:
+          name: PFZ-Mastering-Suite-009-Windows-x64
+          path: source/dist/PFZMasteringSuite/
+          if-no-files-found: error
+      - name: Save test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: PFZ-009-test-diagnostics
+          path: |
+            source/tests.log
+            source/native-check.log
+          if-no-files-found: ignore
