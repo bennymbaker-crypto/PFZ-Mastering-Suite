@@ -52,7 +52,15 @@ jobs:
         run: ./source/windows-build.ps1
       - name: Verify eight native editors and add ninth effect
         timeout-minutes: 20
-        run: ./source/check-live-plugin.ps1 2>&1 | Tee-Object -FilePath source/native-check.log
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $script = Join-Path $env:GITHUB_WORKSPACE 'source/check-live-plugin.ps1'
+          $log = Join-Path $env:GITHUB_WORKSPACE 'source/native-check.log'
+          if (!(Test-Path -LiteralPath $script)) { throw "Missing native-check script: $script" }
+          & pwsh -NoProfile -NonInteractive -File $script 2>&1 | Tee-Object -FilePath $log
+          $checkExit = $LASTEXITCODE
+          if ($checkExit -ne 0) { throw "Native VST3 check failed (exit $checkExit); see native-check.log." }
       - name: Upload Windows application
         uses: actions/upload-artifact@v7
         with:
