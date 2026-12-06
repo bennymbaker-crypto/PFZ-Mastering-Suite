@@ -1,0 +1,100 @@
+name: SILO PFZ Suite 015 Windows
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'PFZ_Mastering_Suite_Package_015*.zip'
+      - '.github/workflows/pfz-suite-015-build.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify and extract Package 015
+        run: |
+          $sha = '4276ed669c1e5ab3bc7502545e09957a6b6b5c2bf146405db74435d9d797f874'
+          $zip = Get-ChildItem -File 'PFZ_Mastering_Suite_Package_015*.zip' |
+            Where-Object { (Get-FileHash -LiteralPath $_.FullName).Hash -eq $sha } |
+            Select-Object -First 1
+          if (!$zip) { throw 'Upload the matching Package 015 ZIP to the repository root.' }
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath source
+          Write-Output "Verified Package 015 $sha"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+          cache: pip
+          cache-dependency-path: source/requirements.txt
+      - name: Verify scanner before building
+        timeout-minutes: 8
+        run: ./source/security-scan.ps1 -Mode Preflight
+      - name: Test security gate policy
+        timeout-minutes: 2
+        run: ./source/test_security_gate.ps1
+      - name: Install dependencies
+        timeout-minutes: 10
+        run: python -m pip install -r source/requirements.txt pyinstaller==6.16.0
+      - name: Test audio and multiple plugin hosts
+        timeout-minutes: 5
+        run: |
+          python -u source/run_checks.py --core 2>&1 | Tee-Object -FilePath source/core-tests.log
+          if ($LASTEXITCODE -ne 0) { throw 'Core tests failed; see diagnostics.' }
+      - name: Test desktop controls and waveform selection
+        timeout-minutes: 10
+        run: |
+          python -u source/run_checks.py --desktop 2>&1 | Tee-Object -FilePath source/desktop-tests.log
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop tests failed; see diagnostics.' }
+      - name: Package and launch Windows executable
+        timeout-minutes: 15
+        run: ./source/windows-build.ps1
+      - name: Verify eight native editors and add ninth effect
+        timeout-minutes: 20
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $script = Join-Path $env:GITHUB_WORKSPACE 'source/check-live-plugin.ps1'
+          $log = Join-Path $env:GITHUB_WORKSPACE 'source/native-check.log'
+          if (!(Test-Path -LiteralPath $script)) { throw "Missing native-check script: $script" }
+          & pwsh -NoProfile -NonInteractive -File $script 2>&1 | Tee-Object -FilePath $log
+          $checkExit = $LASTEXITCODE
+          if ($checkExit -ne 0) { throw "Native VST3 check failed (exit $checkExit); see native-check.log." }
+      - name: Scan finished application before release
+        timeout-minutes: 12
+        run: ./source/security-scan.ps1 -Mode Scan
+      - name: Verify scanned files before upload
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Import-Module ./source/security_gate.psm1 -Force
+          $report = Get-Content ./source/security-report/scan-result.json -Raw | ConvertFrom-Json
+          if ($report.outcome -ne 'PASS_NO_THREATS_DETECTED' -or $report.run_id -ne $env:GITHUB_RUN_ID -or $report.commit -ne $env:GITHUB_SHA) {
+            throw 'Missing or mismatched successful scan report. No application will be published.'
+          }
+          $scanned = @(Get-Content ./source/security-report/release-files-after.json -Raw | ConvertFrom-Json)
+          Assert-UnchangedInventory $scanned @(Get-ReleaseInventory ./source/dist/PFZMasteringSuite)
+      - name: Upload Windows application
+        uses: actions/upload-artifact@v7
+        with:
+          name: SILO-PFZ-Suite-015-Windows-x64
+          path: source/dist/PFZMasteringSuite/
+          if-no-files-found: error
+      - name: Save diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: SILO-PFZ-015-diagnostics
+          path: |
+            source/core-tests.log
+            source/desktop-tests.log
+            source/smoke-check.log
+            source/native-check.log
+            source/security-report/
+          if-no-files-found: ignore
