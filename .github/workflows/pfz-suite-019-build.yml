@@ -1,4 +1,4 @@
-name: SILO PFZ Suite 019 Windows - Packaging R1
+name: SILO PFZ Suite 019 Windows - Packaging R2
 on:
   workflow_dispatch:
   push:
@@ -55,9 +55,13 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
+          python -m pip uninstall -y pyinstaller
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to remove existing PyInstaller before source rebuild.' }
           python -m pip install --verbose --no-cache-dir --no-binary=pyinstaller pyinstaller==6.16.0 2>&1 | Tee-Object -FilePath source/launcher-build.log
           if ($LASTEXITCODE -ne 0) { throw 'Launcher compilation failed; see launcher-build.log.' }
-          $launcher = python -c "import PyInstaller; from pathlib import Path; paths=list((Path(PyInstaller.__file__).parent/'bootloader').rglob('runw.exe')); assert len(paths)==1, paths; print(paths[0])"
+          # PyInstaller can contain both x86 and x64 launchers. Select the same
+          # platform directory used by PyInstaller instead of counting every copy.
+          $launcher = python -c "import struct, PyInstaller; from pathlib import Path; assert struct.calcsize('P') == 8 and PyInstaller.PLATFORM == 'Windows-64bit-intel', ('Expected Windows x64 Python', PyInstaller.PLATFORM); path=Path(PyInstaller.__file__).parent/'bootloader'/PyInstaller.PLATFORM/'runw.exe'; assert path.is_file(), ('Missing Windows x64 launcher', str(path)); print(path)"
           if ($LASTEXITCODE -ne 0) { throw 'Unable to identify the compiled Windows launcher.' }
           Get-FileHash -LiteralPath $launcher -Algorithm SHA256 | Format-List | Out-File source/launcher-sha256.txt
       - name: Test audio and multiple plugin hosts
@@ -100,14 +104,14 @@ jobs:
       - name: Upload Windows application
         uses: actions/upload-artifact@v7
         with:
-          name: SILO-PFZ-Suite-019-R1-Windows-x64
+          name: SILO-PFZ-Suite-019-R2-Windows-x64
           path: source/dist/PFZMasteringSuite/
           if-no-files-found: error
       - name: Save diagnostics
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: SILO-PFZ-019-R1-diagnostics
+          name: SILO-PFZ-019-R2-diagnostics
           path: |
             source/launcher-build.log
             source/launcher-sha256.txt
