@@ -1,0 +1,26 @@
+name: SILO PFZ Suite 023 Windows - Transport Check Fix
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'PFZ_Mastering_Suite_Package_023*.zip'
+      - '.github/workflows/pfz-suite-023-build.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify and extract Package 023
+        run: |
+          $sha = '59f45355813626099e09603aa406e353353407b81897465d62d16729683ec45f'
+          $zip = Get-ChildItem -File 'PFZ_Mastering_Suite_Package_023*.zip' |
+            Where-Object {
